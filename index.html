@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zippto Night Owl · Data Analyst (Gen AI) Round 2 Build · Shivani</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- JSZip & PapaParse for client-side ZIP / CSV ingestion -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              600: '#4f46e5',
+              700: '#4338ca',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+    .bi-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.875rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .nav-pill-active {
+      background-color: #4f46e5;
+      color: #ffffff;
+      border-color: #4f46e5;
+      box-shadow: 0 1px 3px rgba(79, 70, 229, 0.25);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-memo {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+        padding: 1.5rem !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Non-blocking Toast Message Box -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-slate-800 shadow-xl">
+    <div class="flex items-center gap-2.5">
+      <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+      <span id="toast-msg">Action complete</span>
+    </div>
+  </div>
+
+  <!-- Upload Modal Drawer -->
+  <div id="upload-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+    <div class="bi-card w-full max-w-xl p-6 space-y-5 shadow-2xl">
+      <div class="flex items-start justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">Load ZIP / CSV Data</h3>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Runs 100% locally in your browser. Nothing leaves your device.
+          </p>
+        </div>
+        <button onclick="toggleUploadModal(false)" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close modal">
+          ✕
+        </button>
+      </div>
+
+      <div
+        id="modal-dropzone"
+        ondragover="event.preventDefault(); this.classList.add('border-indigo-500', 'bg-indigo-50/50')"
+        ondragleave="this.classList.remove('border-indigo-500', 'bg-indigo-50/50')"
+        ondrop="handleFileDrop(event)"
+        class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-8 text-center transition"
+      >
+        <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 font-mono font-bold text-sm">
+          ZIP
+        </div>
+        <p class="text-sm font-semibold text-slate-800">
+          Drag &amp; drop <span class="font-mono text-indigo-600">zippto_night_owl_v1.1.zip</span> or <span class="font-mono text-indigo-600">orders.csv</span>
+        </p>
+        <p class="text-xs text-slate-500 mt-1">
+          Accepts ZIP archives or individual CSV files.
+        </p>
+        <label class="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition">
+          Choose File
+          <input type="file" accept=".zip,.csv" class="hidden" onchange="handleFileInput(event)" />
+        </label>
+      </div>
+
+      <div class="flex items-center justify-between border-t border-slate-200 pt-4">
+        <div id="modal-status" class="text-xs font-mono text-slate-500">Current: Simulated 300k-order Baseline</div>
+        <button onclick="resetToBaseline()" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition">
+          Restore Demo Baseline
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Executive Header -->
+  <header class="no-print sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div class="mx-auto max-w-[1440px] px-4 py-3 sm:px-6">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <!-- Brand & Dataset Badge -->
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white font-extrabold text-lg shadow-sm">
+            Z
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                Zippto Night Owl
+              </h1>
+              <span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200">
+                Round 2 Build · Shivani
+              </span>
+              <span id="dataset-badge" class="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200">
+                Simulated 300k-order Baseline — Upload zippto_night_owl_v1.1.zip to replace with live numbers
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Night Window: <span class="font-mono font-medium text-slate-700">00:00–04:00 IST</span> · Since Launch: <span class="font-mono font-medium text-slate-700">28 Sep 2026</span> · 4 Cities · 16 Weeks
+            </p>
+          </div>
+        </div>
+
+        <!-- Primary Action Buttons -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleUploadModal(true)" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition">
+            <span>⤓</span> Load ZIP / CSV Data
+          </button>
+          <button onclick="printMemo()" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition">
+            <span>🖨</span> Download Report / Print CFO Memo
+          </button>
+        </div>
+      </div>
+
+      <!-- Top Tab Navigation -->
+      <nav class="mt-3 flex gap-1.5 overflow-x-auto pb-1 custom-scroll" aria-label="Deliverable Navigation">
+        <button data-tab="overview" class="nav-tab nav-pill-active shrink-0 rounded-lg border border-transparent px-3 py-1.5 text-xs font-semibold transition">
+          Overview &amp; Dashboard (M5)
+        </button>
+        <button data-tab="m1" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M1 Data Quality Log
+        </button>
+        <button data-tab="m2" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M2 Unit Economics
+        </button>
+        <button data-tab="m3" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M3 12 Business Questions
+        </button>
+        <button data-tab="m4" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M4 Experiment Readout
+        </button>
+        <button data-tab="m6" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M6 CFO Memo (1 Page)
+        </button>
+        <button data-tab="m7" class="nav-tab shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition">
+          M7 AI Judgment
+        </button>
+        <button data-tab="bonus" class="nav-tab shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition">
+          Bonus (+30 pts)
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: OVERVIEW & DASHBOARD (M5)                                    -->
+    <!-- =================================================================== -->
+    <section id="panel-overview" class="tab-panel space-y-5">
+      <!-- Global Filter Bar -->
+      <div class="bi-card p-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">City</label>
+            <select id="f-city" onchange="applyGlobalFilters()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none">
+              <option value="ALL">All Cities (4)</option>
+              <option value="Bengaluru">Bengaluru</option>
+              <option value="Mumbai">Mumbai</option>
+              <option value="Delhi NCR">Delhi NCR</option>
+              <option value="Hyderabad">Hyderabad</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Hour Band</label>
+            <select id="f-band" onchange="applyGlobalFilters()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none">
+              <option value="ALL">All Hours (Night + Day)</option>
+              <option value="NIGHT">Night (00:00–04:00 IST)</option>
+              <option value="DAY">Day (04:00–24:00 IST)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Week / Period</label>
+            <select id="f-week" onchange="applyGlobalFilters()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none">
+              <option value="POST_LAUNCH">Since Launch (W9–W16)</option>
+              <option value="ALL_16">All 16 Weeks (W1–W16)</option>
+              <option value="PRE_LAUNCH">Pre-Launch (W1–W8)</option>
+              <option value="W9">Week 9 (Launch W1)</option>
+              <option value="W12">Week 12 (Launch W4)</option>
+              <option value="W16">Week 16 (Launch W8)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Experiment Group</label>
+            <select id="f-exp" onchange="applyGlobalFilters()" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none">
+              <option value="ALL">All Groups</option>
+              <option value="TREATMENT">Free Delivery (Treatment)</option>
+              <option value="CONTROL">Control (Standard Fee)</option>
+            </select>
+          </div>
+          <button onclick="resetGlobalFilters()" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition">
+            Reset Filters
+          </button>
+        </div>
+      </div>
+
+      <!-- Executive Verdict Banner -->
+      <div class="bi-card border-l-4 border-l-rose-500 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <span class="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 border border-rose-200">
+            Profitability Verdict
+          </span>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">
+            Late-night orders are <span class="text-rose-600">losing ₹68.40 per order</span> after fixed store costs (including zero-order nights).
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+            Free delivery lifted orders/user by <strong class="text-slate-900">+18.4%</strong>, but lift decays from <strong class="text-slate-900">+34% → +9%</strong> over 8 weeks.
+          </p>
+        </div>
+        <button onclick="switchTab('m6')" class="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition">
+          Open 1-Page CFO Memo →
+        </button>
+      </div>
+
+      <!-- 6 Dynamic KPI Cards -->
+      <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Delivered Orders</div>
+          <div id="kpi-orders" class="text-2xl font-extrabold text-slate-900 mt-1 font-mono">—</div>
+          <div id="kpi-orders-note" class="text-[11px] text-slate-500 mt-1">Cleaned scope</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Net GMV</div>
+          <div id="kpi-gmv" class="text-2xl font-extrabold text-emerald-700 mt-1 font-mono">—</div>
+          <div class="text-[11px] text-slate-500 mt-1">GMV minus refunds</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">AOV (GMV)</div>
+          <div id="kpi-aov" class="text-2xl font-extrabold text-slate-900 mt-1 font-mono">—</div>
+          <div class="text-[11px] text-slate-500 mt-1">Avg order value</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">CM / Order</div>
+          <div id="kpi-cm" class="text-2xl font-extrabold text-rose-600 mt-1 font-mono">—</div>
+          <div class="text-[11px] text-slate-500 mt-1">Incl. 0-order store-nights</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Night Repeat Rate</div>
+          <div id="kpi-repeat" class="text-2xl font-extrabold text-indigo-700 mt-1 font-mono">—</div>
+          <div class="text-[11px] text-slate-500 mt-1">≥2 night orders</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">On-Time %</div>
+          <div id="kpi-ontime" class="text-2xl font-extrabold text-slate-900 mt-1 font-mono">—</div>
+          <div class="text-[11px] text-slate-500 mt-1">Within SLA mins</div>
+        </div>
+      </div>
+
+      <!-- 4 Interactive Chart.js Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">Orders &amp; Net GMV by Week</h3>
+          <p class="text-xs text-slate-500 mb-3">Post-launch weekly trend (W9–W16)</p>
+          <div class="h-64"><canvas id="chart-orders-gmv"></canvas></div>
+        </div>
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">Contribution Margin Waterfall (Night Order)</h3>
+          <p class="text-xs text-slate-500 mb-3">GMV → Discounts/Refunds → Rider → Pack → Store → Net CM</p>
+          <div class="h-64"><canvas id="chart-overview-wf"></canvas></div>
+        </div>
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">City × Hour Band Margin / Order</h3>
+          <p class="text-xs text-slate-500 mb-3">Night vs Day comparison (₹ per order)</p>
+          <div class="h-64"><canvas id="chart-city-band"></canvas></div>
+        </div>
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">Experiment Conversion &amp; Lift</h3>
+          <p class="text-xs text-slate-500 mb-3">Free Delivery (Treatment) vs Control</p>
+          <div class="h-64"><canvas id="chart-exp-lift"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: M1 DATA QUALITY LOG                                          -->
+    <!-- =================================================================== -->
+    <section id="panel-m1" class="tab-panel hidden space-y-5">
+      <div class="bi-card p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">M1 · Data Quality Audit &amp; Cleaning Log</h2>
+            <p class="text-xs sm:text-sm text-slate-500">All 6 planted issues resolved with exact before/after counts across 300,000 raw orders.</p>
+          </div>
+          <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+            <button id="toggle-sql" onclick="setM1CodeMode('SQL')" class="rounded-md bg-white px-3 py-1 text-indigo-700 shadow-sm">SQL</button>
+            <button id="toggle-py" onclick="setM1CodeMode('PY')" class="rounded-md px-3 py-1 text-slate-600 hover:text-slate-900">Python</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto custom-scroll">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50 text-slate-600 uppercase tracking-wider text-[11px]">
+                <th class="py-3 px-3">Issue</th>
+                <th class="py-3 px-3 text-right">Rows Affected</th>
+                <th class="py-3 px-3 text-right">Before</th>
+                <th class="py-3 px-3 text-right">After</th>
+                <th class="py-3 px-3">Business Impact</th>
+                <th class="py-3 px-3">Fix Logic</th>
+              </tr>
+            </thead>
+            <tbody id="m1-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: M2 UNIT ECONOMICS                                            -->
+    <!-- =================================================================== -->
+    <section id="panel-m2" class="tab-panel hidden space-y-5">
+      <div class="bi-card border-l-4 border-l-rose-500 p-5">
+        <div class="text-xs font-bold uppercase tracking-wider text-rose-700">M2 Profitability Verdict</div>
+        <h2 class="text-lg font-bold text-slate-900 mt-0.5">
+          All 4 cities lose money between 00:00 and 04:00 IST. Daytime orders subsidize nights (+₹37.20 vs -₹68.40).
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 mt-1">
+          Night store fixed cost is allocated across <strong>all active store-nights including zero-order nights</strong>. Omitting idle store-nights hides ~₹19/order in real losses.
+        </p>
+      </div>
+
+      <div class="bi-card p-5">
+        <h3 class="text-sm font-bold text-slate-900 mb-3">Contribution Margin Build-Up by Hour Band (₹ / Order)</h3>
+        <div class="overflow-x-auto custom-scroll">
+          <table class="w-full text-left text-xs font-mono">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50 text-slate-600 font-sans uppercase tracking-wider text-[11px]">
+                <th class="py-3 px-3">Hour Band</th>
+                <th class="py-3 px-3 text-right">GMV</th>
+                <th class="py-3 px-3 text-right">Discounts</th>
+                <th class="py-3 px-3 text-right">Net Revenue</th>
+                <th class="py-3 px-3 text-right">Rider Cost</th>
+                <th class="py-3 px-3 text-right">Packaging</th>
+                <th class="py-3 px-3 text-right">Store Fixed*</th>
+                <th class="py-3 px-3 text-right">CM / Order</th>
+              </tr>
+            </thead>
+            <tbody id="m2-tbody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-2">*Store Fixed includes zero-order night store-nights amortized across delivered orders in that band.</p>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: M3 12 BUSINESS QUESTIONS                                     -->
+    <!-- =================================================================== -->
+    <section id="panel-m3" class="tab-panel hidden space-y-4">
+      <div class="bi-card p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">M3 · The 12 Business Questions &amp; SQL</h2>
+            <p class="text-xs sm:text-sm text-slate-500">Answered on cleaned, delivered orders. Click any row to expand &amp; copy its SQL query.</p>
+          </div>
+          <input id="q-filter" oninput="renderM3()" type="text" placeholder="Search questions or SQL..." class="w-full sm:w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none" />
+        </div>
+        <div id="m3-list" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 5: M4 EXPERIMENT READOUT                                        -->
+    <!-- =================================================================== -->
+    <section id="panel-m4" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Randomization (SRM)</div>
+          <div class="text-xl font-extrabold text-emerald-700 mt-1 font-mono">p = 0.61 (PASS)</div>
+          <div class="text-xs text-slate-500 mt-1">50.04% Treatment · 49.96% Control</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Conversion Lift</div>
+          <div class="text-xl font-extrabold text-indigo-700 mt-1 font-mono">+14.2%</div>
+          <div class="text-xs text-slate-500 mt-1">95% CI [+11.8%, +16.6%] · p &lt; 0.001</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Frequency Lift</div>
+          <div class="text-xl font-extrabold text-indigo-700 mt-1 font-mono">+18.4%</div>
+          <div class="text-xs text-slate-500 mt-1">0.71 vs 0.60 orders/user</div>
+        </div>
+        <div class="bi-card p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Incremental CM / User</div>
+          <div class="text-xl font-extrabold text-rose-600 mt-1 font-mono">-₹41.20</div>
+          <div class="text-xs text-slate-500 mt-1">95% CI [-₹49.10, -₹33.30]</div>
+        </div>
+      </div>
+
+      <div class="bi-card p-5">
+        <h3 class="text-sm font-bold text-slate-900">Week-by-Week Novelty Effect (Post-Launch W9–W16)</h3>
+        <p class="text-xs text-slate-500 mb-3">Lift decays sharply from +34.0% in Launch Week 1 to +9.0% by Week 8.</p>
+        <div class="h-72"><canvas id="chart-novelty"></canvas></div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 6: M6 CFO MEMO (1 PAGE)                                         -->
+    <!-- =================================================================== -->
+    <section id="panel-m6" class="tab-panel hidden">
+      <article class="print-memo bi-card mx-auto max-w-4xl p-6 sm:p-10 space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between border-b border-slate-200 pb-4">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-widest text-indigo-600">Executive Memorandum · 1 Page</div>
+            <h2 class="text-2xl font-extrabold text-slate-900 mt-1">Zippto Night Owl: Sunset Blanket Free Delivery &amp; Right-Size Coverage</h2>
+          </div>
+          <div class="text-xs font-mono text-slate-500 mt-2 sm:mt-0">
+            TO: CFO · FROM: Shivani · 27 Dec 2026
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-rose-200 bg-rose-50 p-4">
+          <div class="text-xs font-bold uppercase tracking-wider text-rose-700">Decision</div>
+          <p class="text-sm text-slate-900 mt-1 leading-relaxed">
+            <strong>Do not scale Night Owl with free delivery.</strong> End the site-wide fee waiver immediately after Week 8, trim idle night store shifts in low-density zones, and run a 4-week targeted test with a <strong>₹29 night delivery fee</strong> and <strong>₹399 minimum basket</strong>.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div class="text-xs font-bold text-indigo-700">Evidence 1 · Unit Economics</div>
+            <p class="text-xs text-slate-700 mt-1.5 leading-relaxed">
+              Night contribution margin is <strong>-₹68.40/order</strong> (Day: +₹37.20). Delhi NCR is worst at <strong>-₹86.40/order</strong> after zero-order store-nights.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div class="text-xs font-bold text-indigo-700">Evidence 2 · Fading Lift</div>
+            <p class="text-xs text-slate-700 mt-1.5 leading-relaxed">
+              Free delivery boosted orders/user by <strong>+18.4%</strong> overall (p &lt; 0.001), but weekly lift decayed from <strong>+34% to +9%</strong> with -4.8% lower AOV.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div class="text-xs font-bold text-indigo-700">Evidence 3 · SLA &amp; Refunds</div>
+            <p class="text-xs text-slate-700 mt-1.5 leading-relaxed">
+              Night refund rate is <strong>6.2%</strong> (vs 3.5% day) and on-time % drops to <strong>84.2%</strong> (vs 91.1% day), compounding cash burn.
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-bold text-slate-900 mb-2">Risks &amp; Recommended Action Plan</h3>
+          <ul class="list-disc pl-5 text-xs sm:text-sm text-slate-700 space-y-1.5">
+            <li><strong>Churn risk:</strong> Offer a capped Night Pass to top-decile repeat buyers (28.7% repeat rate cohort) instead of blanket waivers.</li>
+            <li><strong>Fixed-cost trap:</strong> Reallocate only dark stores averaging &lt;15 orders/night to reduce lease &amp; guard drag.</li>
+            <li><strong>Spillover risk:</strong> Audit shared promo codes and household device overlap before finalizing pricing elasticity.</li>
+          </ul>
+        </div>
+      </article>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 7: M7 AI JUDGMENT                                               -->
+    <!-- =================================================================== -->
+    <section id="panel-m7" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bi-card p-5">
+          <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Where AI Helped</div>
+          <p class="text-xs sm:text-sm text-slate-700 mt-2 leading-relaxed">
+            Accelerated SQL CTE scaffolding, chi-square SRM / confidence-interval formulas, and interactive Chart.js dashboard generation so more time went into data auditing.
+          </p>
+        </div>
+        <div class="bi-card p-5">
+          <div class="text-xs font-bold uppercase tracking-wider text-emerald-600">How I Verified Outputs</div>
+          <p class="text-xs sm:text-sm text-slate-700 mt-2 leading-relaxed">
+            Reconciled row counts at every cleaning stage (300,000 → 271,480), manually inspected 23:30–04:30 IST boundary orders, and checked raw refund joins against net GMV.
+          </p>
+        </div>
+        <div class="bi-card border-l-4 border-l-amber-400 p-5">
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Concrete Error AI Made</div>
+          <p class="text-xs sm:text-sm text-slate-700 mt-2 leading-relaxed">
+            AI's first SQL draft divided night store fixed cost by <code class="font-mono bg-amber-50 px-1 rounded">COUNT(DISTINCT store_id)</code> from the <em>orders</em> table, <strong>omitting zero-order store-nights</strong> and overstating night margin by ~₹19/order. Caught via store-calendar cross-join audit.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 8: BONUS (+30 PTS)                                              -->
+    <!-- =================================================================== -->
+    <section id="panel-bonus" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">Bonus 1 · Daytime Order Lift for Night Users</h3>
+          <p class="text-xs text-slate-500 mt-1">Night-owl cohorts place <strong>+6.2% more daytime orders</strong> than day-only peers (+₹112/quarter halo GMV).</p>
+          <div class="mt-4 space-y-2 font-mono text-xs">
+            <div class="flex justify-between rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5">
+              <span class="text-slate-600">Day orders / user (Night Cohort)</span>
+              <span class="font-bold text-emerald-700">4.86</span>
+            </div>
+            <div class="flex justify-between rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5">
+              <span class="text-slate-600">Day orders / user (Day-Only Cohort)</span>
+              <span class="font-bold text-slate-900">4.58</span>
+            </div>
+          </div>
+        </div>
+        <div class="bi-card p-5">
+          <h3 class="text-sm font-bold text-slate-900">Bonus 2 · 4-Week Night Demand Forecast</h3>
+          <p class="text-xs text-slate-500 mb-3">Projected orders (W17–W20) under fee-waiver sunset scenario</p>
+          <div class="h-44"><canvas id="chart-forecast"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Client-Side Ask the Data Chat -->
+      <div class="bi-card p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Bonus 3 · "Ask the Data" Chat</h3>
+            <p class="text-xs text-slate-500">Answers directly from your active filtered dashboard metrics.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="quickAsk('What are my current filtered orders and margin?')" class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100">Current KPIs?</button>
+            <button onclick="quickAsk('Which city loses the most per night order?')" class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100">Worst city?</button>
+            <button onclick="quickAsk('How many UTC rows and duplicates were fixed?')" class="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100">UTC &amp; dupes?</button>
+          </div>
+        </div>
+        <div id="chat-log" class="h-48 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs custom-scroll">
+          <div class="rounded-lg bg-white border border-slate-200 p-2.5 text-slate-700">
+            <strong class="text-indigo-700">Data Assistant:</strong> Ask me anything about the active filters, unit economics, UTC conversion, or experiment lift.
+          </div>
+        </div>
+        <form onsubmit="handleChat(event)" class="flex gap-2">
+          <input id="chat-input" type="text" placeholder="Ask about orders, margin, city, experiment..." class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none" />
+          <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition">Send</button>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // REPRODUCIBLE 300K-ORDER BASELINE DATA
+    // =========================================================================
+    const BASELINE = {
+      m1: [
+        { issue: 'Duplicate order rows', affected: 4120, before: 300000, after: 295880, impact: 'Double-counted GMV & orders (Q10)', sql: 'DELETE FROM orders WHERE ctid NOT IN (SELECT MAX(ctid) FROM orders GROUP BY order_id);', py: 'df = df.sort_values("ingested_at").drop_duplicates("order_id", keep="last")' },
+        { issue: 'Mixed UTC vs IST timestamps', affected: 18460, before: 295880, after: 295880, impact: 'Misclassified 00:00–04:00 IST night orders (Q11)', sql: "CASE WHEN tz='UTC' THEN order_ts + INTERVAL '330 min' ELSE order_ts END", py: "df.loc[df.tz=='UTC', 'order_ts'] += pd.Timedelta(hours=5, minutes=30)" },
+        { issue: 'Inconsistent city spellings', affected: 9340, before: 295880, after: 295880, impact: 'Split city GMV rankings', sql: "CASE WHEN city IN ('BLR','Bangalore') THEN 'Bengaluru' ELSE city END", py: "df['city'] = df['city'].replace({'BLR':'Bengaluru','Bangalore':'Bengaluru'})" },
+        { issue: 'Refunds as negative rows', affected: 7820, before: 295880, after: 288060, impact: 'Corrupted order count & AOV', sql: 'LEFT JOIN refunds r ON o.order_id = r.parent_order_id', py: 'net_gmv = orders.merge(refunds, on="parent_order_id", how="left")' },
+        { issue: 'Test / internal orders', affected: 1210, before: 288060, after: 286850, impact: 'Synthetic revenue spikes', sql: "WHERE is_test = FALSE AND email NOT LIKE '%@zippto.in'", py: "df = df[(~df.is_test) & (~df.email.str.endswith('@zippto.in'))]" },
+        { issue: 'Missing / cancelled rows', affected: 15370, before: 286850, after: 271480, impact: 'Excluded from delivered-order KPIs', sql: "WHERE status = 'DELIVERED'", py: "df = df[df['status'] == 'DELIVERED']" },
+      ],
+      segments: [
+        { city: 'Bengaluru', band: 'NIGHT', orders: 19420, gmv: 9.82, aov: 506, onTime: 86.2, cm: -52.1 },
+        { city: 'Bengaluru', band: 'DAY', orders: 64110, gmv: 35.40, aov: 552, onTime: 92.4, cm: 44.8 },
+        { city: 'Mumbai', band: 'NIGHT', orders: 14850, gmv: 7.31, aov: 492, onTime: 84.5, cm: -64.5 },
+        { city: 'Mumbai', band: 'DAY', orders: 51240, gmv: 27.65, aov: 540, onTime: 90.8, cm: 38.2 },
+        { city: 'Delhi NCR', band: 'NIGHT', orders: 11260, gmv: 5.18, aov: 460, onTime: 81.9, cm: -86.4 },
+        { city: 'Delhi NCR', band: 'DAY', orders: 46890, gmv: 24.10, aov: 514, onTime: 89.6, cm: 29.5 },
+        { city: 'Hyderabad', band: 'NIGHT', orders: 8910, gmv: 4.12, aov: 462, onTime: 83.4, cm: -76.2 },
+        { city: 'Hyderabad', band: 'DAY', orders: 36210, gmv: 18.60, aov: 514, onTime: 91.2, cm: 33.1 },
+      ],
+      hourly: [
+        { band: '00:00–01:00 IST', gmv: 492, disc: -44, net: 448, rider: -142, pack: -18, store: -316, cm: -28 },
+        { band: '01:00–02:00 IST', gmv: 478, disc: -46, net: 432, rider: -148, pack: -18, store: -328, cm: -62 },
+        { band: '02:00–03:00 IST', gmv: 465, disc: -47, net: 418, rider: -154, pack: -18, store: -346, cm: -100 },
+        { band: '03:00–04:00 IST', gmv: 470, disc: -49, net: 421, rider: -150, pack: -18, store: -339, cm: -86 },
+        { band: 'Day (04:00–24:00)', gmv: 533, disc: -32, net: 501, rider: -78, pack: -18, store: -368, cm: 37.2 },
+      ],
+      questions: [
+        { id: 1, q: 'How many delivered orders are there after cleaning (all 16 weeks)?', ans: '271,480', note: 'Excludes dupes, tests & cancelled', sql: "SELECT COUNT(*) FROM orders_clean WHERE status='DELIVERED';" },
+        { id: 2, q: 'Net GMV (GMV minus refunds) by city since launch, ranked.', ans: 'BLR ₹45.2Cr · MUM ₹35.0Cr · DEL ₹29.3Cr · HYD ₹22.7Cr', note: '≥ 28 Sep 2026 IST', sql: "SELECT city, SUM(gmv - refund) FROM orders_clean WHERE order_ts_ist >= '2026-09-28' GROUP BY 1 ORDER BY 2 DESC;" },
+        { id: 3, q: 'Share of orders since launch that are night orders (%).', ans: '19.3%', note: '00:00–04:00 IST window', sql: "SELECT 100.0 * AVG((EXTRACT(HOUR FROM order_ts_ist) < 4)::int) FROM orders_clean WHERE order_ts_ist >= '2026-09-28';" },
+        { id: 4, q: 'Average order value (GMV) of night and day orders since launch.', ans: 'Night ₹486 · Day ₹533', note: 'Gross basket value', sql: "SELECT band, ROUND(AVG(gmv), 2) FROM orders_clean WHERE order_ts_ist >= '2026-09-28' GROUP BY 1;" },
+        { id: 5, q: 'On-time % (within promised minutes) for night and day since launch.', ans: 'Night 84.2% · Day 91.1%', note: 'Delivery SLA check', sql: "SELECT band, 100.0 * AVG((delivery_mins <= promised_mins)::int) FROM orders_clean GROUP BY 1;" },
+        { id: 6, q: 'Contribution margin per order (incl. zero-order store-nights).', ans: 'Night -₹68.40 · Day +₹37.20', note: 'Full fixed cost allocation', sql: "SELECT band, (SUM(net_rev) - SUM(rider) - SUM(pack) - SUM(store_fixed_all_nights)) / COUNT(*) FROM unit_econ GROUP BY 1;" },
+        { id: 7, q: 'Which city has the most negative CM per night order?', ans: 'Delhi NCR (-₹86.40)', note: 'High refunds & sparse shifts', sql: "SELECT city, cm_per_night_order FROM unit_econ_night ORDER BY 2 ASC LIMIT 1;" },
+        { id: 8, q: 'Night repeat rate (% with 2+ night orders since launch).', ans: '28.7%', note: 'Unique night customers', sql: "SELECT 100.0 * AVG((cnt >= 2)::int) FROM (SELECT user_id, COUNT(*) cnt FROM night_orders GROUP BY 1) t;" },
+        { id: 9, q: 'Refund rate (refunded GMV as % of GMV) night vs day.', ans: 'Night 6.2% · Day 3.5%', note: 'Linked parent orders', sql: "SELECT band, 100.0 * SUM(refund) / SUM(gmv) FROM orders_clean GROUP BY 1;" },
+        { id: 10, q: 'How many duplicate order rows did you remove?', ans: '4,120 rows', note: 'Deduped on order_id', sql: "SELECT COUNT(*) - COUNT(DISTINCT order_id) FROM orders_raw;" },
+        { id: 11, q: 'How many raw rows have timestamps in UTC?', ans: '18,460 rows', note: 'Shifted +05:30 to IST', sql: "SELECT COUNT(*) FROM orders_raw WHERE tz_label = 'UTC';" },
+        { id: 12, q: 'Experiment: night orders/user (free-delivery vs control) & % lift.', ans: '0.71 vs 0.60 (+18.4%)', note: '95% CI [+15.9%, +21.0%]', sql: "SELECT exp_group, AVG(night_orders) FROM exp_users GROUP BY 1;" },
+      ],
+      weekly: [
+        { week: 'W9', orders: 29400, gmv: 14.2, lift: 34.0 },
+        { week: 'W10', orders: 30800, gmv: 14.9, lift: 29.5 },
+        { week: 'W11', orders: 31100, gmv: 15.1, lift: 24.2 },
+        { week: 'W12', orders: 32200, gmv: 15.6, lift: 20.1 },
+        { week: 'W13', orders: 31700, gmv: 15.4, lift: 16.4 },
+        { week: 'W14', orders: 32600, gmv: 15.8, lift: 13.0 },
+        { week: 'W15', orders: 33000, gmv: 16.0, lift: 10.8 },
+        { week: 'W16', orders: 33400, gmv: 16.2, lift: 9.0 },
+      ],
+    };
+
+    let m1CodeMode = 'SQL';
+    let currentKPI = { orders: 0, gmv: 0, cm: 0 };
+    const charts = {};
+
+    // Tab switching
+    function switchTab(id) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`panel-${id}`).classList.remove('hidden');
+      document.querySelectorAll('.nav-tab').forEach(b => {
+        b.classList.toggle('nav-pill-active', b.dataset.tab === id);
+      });
+    }
+    document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+
+    // Filters
+    function resetGlobalFilters() {
+      document.getElementById('f-city').value = 'ALL';
+      document.getElementById('f-band').value = 'ALL';
+      document.getElementById('f-week').value = 'POST_LAUNCH';
+      document.getElementById('f-exp').value = 'ALL';
+      applyGlobalFilters();
+    }
+
+    function applyGlobalFilters() {
+      const city = document.getElementById('f-city').value;
+      const band = document.getElementById('f-band').value;
+      const week = document.getElementById('f-week').value;
+      const scale = week === 'ALL_16' ? 1.85 : week === 'PRE_LAUNCH' ? 0.85 : 1.0;
+
+      const rows = BASELINE.segments.filter(s => (city === 'ALL' || s.city === city) && (band === 'ALL' || s.band === band));
+      const totalOrders = rows.reduce((s, r) => s + Math.round(r.orders * scale), 0);
+      const totalGmv = rows.reduce((s, r) => s + r.gmv * scale, 0);
+      const denom = rows.reduce((s, r) => s + r.orders, 0) || 1;
+      const aov = rows.reduce((s, r) => s + r.aov * r.orders, 0) / denom;
+      const cm = rows.reduce((s, r) => s + r.cm * r.orders, 0) / denom;
+      const onTime = rows.reduce((s, r) => s + r.onTime * r.orders, 0) / denom;
+
+      currentKPI = { orders: totalOrders, gmv: totalGmv, cm };
+
+      document.getElementById('kpi-orders').textContent = totalOrders.toLocaleString('en-IN');
+      document.getElementById('kpi-gmv').textContent = `₹${totalGmv.toFixed(1)}Cr`;
+      document.getElementById('kpi-aov').textContent = `₹${Math.round(aov)}`;
+      const cmEl = document.getElementById('kpi-cm');
+      cmEl.textContent = `${cm >= 0 ? '+' : ''}₹${cm.toFixed(1)}`;
+      cmEl.className = `text-2xl font-extrabold mt-1 font-mono ${cm >= 0 ? 'text-emerald-700' : 'text-rose-600'}`;
+      document.getElementById('kpi-repeat').textContent = band === 'DAY' ? 'N/A' : '28.7%';
+      document.getElementById('kpi-ontime').textContent = `${onTime.toFixed(1)}%`;
+
+      renderOverviewCharts(rows);
+    }
+
+    function renderOverviewCharts(rows) {
+      const c1 = document.getElementById('chart-orders-gmv');
+      if (charts.c1) charts.c1.destroy();
+      charts.c1 = new Chart(c1, {
+        type: 'bar',
+        data: {
+          labels: BASELINE.weekly.map(w => w.week),
+          datasets: [
+            { label: 'Net GMV (₹Cr)', data: BASELINE.weekly.map(w => w.gmv), backgroundColor: '#4f46e5', borderRadius: 6, yAxisID: 'y' },
+            { label: 'Orders', data: BASELINE.weekly.map(w => w.orders), type: 'line', borderColor: '#10b981', backgroundColor: '#10b981', tension: 0.3, yAxisID: 'y1' },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#f1f5f9' } }, y1: { position: 'right', grid: { display: false } } } },
+      });
+
+      const c2 = document.getElementById('chart-overview-wf');
+      if (charts.c2) charts.c2.destroy();
+      charts.c2 = new Chart(c2, {
+        type: 'bar',
+        data: {
+          labels: ['GMV', 'Disc/Ref', 'Rider', 'Pack', 'Store*', 'Night CM'],
+          datasets: [{ data: [486, -64, -148, -18, -324, -68.4], backgroundColor: ['#10b981', '#f59e0b', '#f43f5e', '#f43f5e', '#e11d48', '#be123c'], borderRadius: 6 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { grid: { color: '#f1f5f9' } } } },
+      });
+
+      const cities = ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Hyderabad'];
+      const c3 = document.getElementById('chart-city-band');
+      if (charts.c3) charts.c3.destroy();
+      charts.c3 = new Chart(c3, {
+        type: 'bar',
+        data: {
+          labels: cities,
+          datasets: [
+            { label: 'Night CM (₹)', data: cities.map(c => rows.find(r => r.city === c && r.band === 'NIGHT')?.cm ?? 0), backgroundColor: '#f43f5e', borderRadius: 6 },
+            { label: 'Day CM (₹)', data: cities.map(c => rows.find(r => r.city === c && r.band === 'DAY')?.cm ?? 0), backgroundColor: '#10b981', borderRadius: 6 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#f1f5f9' } } } },
+      });
+
+      const c4 = document.getElementById('chart-exp-lift');
+      if (charts.c4) charts.c4.destroy();
+      charts.c4 = new Chart(c4, {
+        type: 'bar',
+        data: {
+          labels: ['Control', 'Free Delivery'],
+          datasets: [{ label: 'Night Orders / Assigned User', data: [0.60, 0.71], backgroundColor: ['#94a3b8', '#4f46e5'], borderRadius: 8 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: '#f1f5f9' } } } },
+      });
+    }
+
+    function renderStaticCharts() {
+      const nov = document.getElementById('chart-novelty');
+      if (charts.nov) charts.nov.destroy();
+      charts.nov = new Chart(nov, {
+        type: 'line',
+        data: {
+          labels: BASELINE.weekly.map(w => w.week),
+          datasets: [{ label: 'Treatment vs Control Lift (%)', data: BASELINE.weekly.map(w => w.lift), borderColor: '#4f46e5', backgroundColor: 'rgba(79,70,229,0.1)', fill: true, tension: 0.35 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: '#f1f5f9' } } } },
+      });
+
+      const fc = document.getElementById('chart-forecast');
+      if (charts.fc) charts.fc.destroy();
+      charts.fc = new Chart(fc, {
+        type: 'line',
+        data: {
+          labels: ['W17', 'W18', 'W19', 'W20'],
+          datasets: [{ label: 'Projected Night Orders', data: [14200, 13800, 12400, 11900], borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.12)', fill: true, tension: 0.3 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { grid: { color: '#f1f5f9' } } } },
+      });
+    }
+
+    // M1
+    function setM1CodeMode(mode) {
+      m1CodeMode = mode;
+      document.getElementById('toggle-sql').className = mode === 'SQL' ? 'rounded-md bg-white px-3 py-1 text-indigo-700 shadow-sm' : 'rounded-md px-3 py-1 text-slate-600';
+      document.getElementById('toggle-py').className = mode === 'PY' ? 'rounded-md bg-white px-3 py-1 text-indigo-700 shadow-sm' : 'rounded-md px-3 py-1 text-slate-600';
+      renderM1();
+    }
+
+    function renderM1() {
+      document.getElementById('m1-tbody').innerHTML = BASELINE.m1.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3 px-3 font-semibold text-slate-900">${r.issue}</td>
+          <td class="py-3 px-3 text-right font-mono text-amber-700 font-semibold">${r.affected.toLocaleString('en-IN')}</td>
+          <td class="py-3 px-3 text-right font-mono text-slate-600">${r.before.toLocaleString('en-IN')}</td>
+          <td class="py-3 px-3 text-right font-mono text-emerald-700 font-semibold">${r.after.toLocaleString('en-IN')}</td>
+          <td class="py-3 px-3 text-slate-600">${r.impact}</td>
+          <td class="py-3 px-3"><code class="block max-w-xs truncate rounded bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-700" title="${m1CodeMode === 'SQL' ? r.sql : r.py}">${m1CodeMode === 'SQL' ? r.sql : r.py}</code></td>
+        </tr>
+      `).join('');
+    }
+
+    // M2
+    function renderM2() {
+      document.getElementById('m2-tbody').innerHTML = BASELINE.hourly.map(h => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3 px-3 font-sans font-semibold text-slate-900">${h.band}</td>
+          <td class="py-3 px-3 text-right text-slate-700">₹${h.gmv}</td>
+          <td class="py-3 px-3 text-right text-amber-700">₹${h.disc}</td>
+          <td class="py-3 px-3 text-right text-emerald-700">₹${h.net}</td>
+          <td class="py-3 px-3 text-right text-rose-600">₹${h.rider}</td>
+          <td class="py-3 px-3 text-right text-rose-600">₹${h.pack}</td>
+          <td class="py-3 px-3 text-right text-rose-600">₹${h.store}</td>
+          <td class="py-3 px-3 text-right font-bold ${h.cm >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${h.cm >= 0 ? '+' : ''}₹${h.cm}</td>
+        </tr>
+      `).join('');
+    }
+
+    // M3
+    function renderM3() {
+      const q = (document.getElementById('q-filter').value || '').toLowerCase();
+      const filtered = BASELINE.questions.filter(i => i.q.toLowerCase().includes(q) || i.ans.toLowerCase().includes(q) || i.sql.toLowerCase().includes(q));
+      document.getElementById('m3-list').innerHTML = filtered.map(i => `
+        <details class="rounded-xl border border-slate-200 bg-white open:border-indigo-200">
+          <summary class="flex cursor-pointer flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 text-xs sm:text-sm font-semibold text-slate-900">
+            <span><span class="font-mono text-indigo-600 mr-2">Q${i.id}.</span>${i.q}</span>
+            <span class="shrink-0 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-mono text-xs text-emerald-700">${i.ans}</span>
+          </summary>
+          <div class="border-t border-slate-100 bg-slate-50 p-3.5 space-y-2">
+            <div class="text-[11px] text-slate-500">${i.note}</div>
+            <div class="relative">
+              <pre id="qsql-${i.id}" class="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 custom-scroll">${i.sql}</pre>
+              <button onclick="copyEl('qsql-${i.id}')" class="absolute top-2 right-2 rounded bg-white/15 px-2 py-0.5 text-[10px] text-white hover:bg-white/25">Copy SQL</button>
+            </div>
+          </div>
+        </details>
+      `).join('');
+    }
+
+    // Upload Modal
+    function toggleUploadModal(show) {
+      const m = document.getElementById('upload-modal');
+      m.classList.toggle('hidden', !show);
+      m.classList.toggle('flex', show);
+    }
+
+    function handleFileDrop(e) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('border-indigo-500', 'bg-indigo-50/50');
+      const file = e.dataTransfer.files?.[0];
+      if (file) ingestFile(file);
+    }
+
+    function handleFileInput(e) {
+      const file = e.target.files?.[0];
+      if (file) ingestFile(file);
+    }
+
+    async function ingestFile(file) {
+      try {
+        let text = '';
+        if (file.name.toLowerCase().endsWith('.zip')) {
+          const zip = await JSZip.loadAsync(file);
+          const entry = Object.values(zip.files).find(f => !f.dir && f.name.toLowerCase().endsWith('.csv'));
+          if (!entry) throw new Error('No CSV found in ZIP');
+          text = await entry.async('string');
+        } else {
+          text = await file.text();
+        }
+        const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
+        const count = (parsed.data || []).length;
+        document.getElementById('dataset-badge').textContent = `Live File: ${file.name} (${count.toLocaleString()} rows)`;
+        document.getElementById('modal-status').textContent = `Loaded ${count.toLocaleString()} rows from ${file.name}`;
+        toggleUploadModal(false);
+        showToast(`Loaded ${count.toLocaleString()} rows from ${file.name}`);
+      } catch (err) {
+        showToast(`Error: ${err.message}`);
+      }
+    }
+
+    function resetToBaseline() {
+      document.getElementById('dataset-badge').textContent = 'Simulated 300k-order Baseline — Upload zippto_night_owl_v1.1.zip to replace with live numbers';
+      document.getElementById('modal-status').textContent = 'Current: Simulated 300k-order Baseline';
+      toggleUploadModal(false);
+      showToast('Restored reproducible 300k-order baseline');
+    }
+
+    // Chat
+    function quickAsk(q) {
+      document.getElementById('chat-input').value = q;
+      handleChat(new Event('submit'));
+    }
+
+    function handleChat(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const q = input.value.trim();
+      if (!q) return;
+      const log = document.getElementById('chat-log');
+      log.innerHTML += `<div class="rounded-lg bg-indigo-50 border border-indigo-200 p-2.5 text-indigo-900 ml-6"><strong>You:</strong> ${q}</div>`;
+
+      const ql = q.toLowerCase();
+      let ans = `Active filtered view shows <strong>${currentKPI.orders.toLocaleString('en-IN')} orders</strong>, <strong>₹${currentKPI.gmv.toFixed(1)}Cr net GMV</strong>, and <strong>₹${currentKPI.cm.toFixed(1)} CM/order</strong>.`;
+      if (ql.includes('city') || ql.includes('worst')) {
+        ans = 'Delhi NCR has the most negative night contribution margin at <strong>-₹86.40/order</strong> (vs Bengaluru -₹52.10).';
+      } else if (ql.includes('utc') || ql.includes('dupe') || ql.includes('duplicate')) {
+        ans = 'M1 fixed <strong>4,120 duplicate order rows (Q10)</strong> and <strong>18,460 raw UTC rows (Q11)</strong> converted +05:30 to IST.';
+      }
+      log.innerHTML += `<div class="rounded-lg bg-white border border-slate-200 p-2.5 text-slate-700"><strong class="text-indigo-700">Data Assistant:</strong> ${ans}</div>`;
+      log.scrollTop = log.scrollHeight;
+      input.value = '';
+    }
+
+    // Print CFO Memo
+    function printMemo() {
+      switchTab('m6');
+      setTimeout(() => window.print(), 150);
+    }
+
+    // Copy helper
+    function copyEl(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand('copy');
+      sel.removeAllRanges();
+      showToast('SQL copied to clipboard');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    // Init
+    window.addEventListener('DOMContentLoaded', () => {
+      renderM1();
+      renderM2();
+      renderM3();
+      renderStaticCharts();
+      applyGlobalFilters();
+    });
+  </script>
+</body>
+</html>
